@@ -72,7 +72,7 @@ module Sigstore
           .tap do |parts|
             raise Error::InvalidIdentityToken, "identity token is not a JWT" unless parts.length == 3
           end.map! do |part| # rubocop:disable Style/MultilineBlockChain
-            part.unpack1("m*")
+            Internal::Util.base64url_decode(part)
           rescue ArgumentError
             raise Error::InvalidIdentityToken, "Invalid base64 in identity token"
           end
