@@ -48,6 +48,13 @@ module Sigstore
         string.unpack1("m0")
       end
 
+      def base64url_decode(string)
+        raise ArgumentError, "invalid base64url" unless string.match?(/\A[A-Za-z0-9_-]*\z/)
+
+        base64 = string.tr("-_", "+/")
+        base64_decode(base64 + ("=" * (-base64.length % 4)))
+      end
+
       # The DSSE Pre-Authentication Encoding over a payload and its type, as
       # defined by the DSSE v1 spec. This is the byte string that is signed (and
       # verified) for a DSSE envelope.
