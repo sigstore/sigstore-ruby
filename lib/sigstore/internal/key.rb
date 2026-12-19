@@ -26,7 +26,17 @@ module Sigstore
         when Common::V1::PublicKeyDetails::PKIX_ECDSA_P256_SHA_256
           key_type = "ecdsa"
           key_schema = "ecdsa-sha2-nistp256"
-        when Common::V1::PublicKeyDetails::PKCS1_RSA_PKCS1V5
+        when Common::V1::PublicKeyDetails::PKIX_ECDSA_P384_SHA_384
+          key_type = "ecdsa"
+          key_schema = "ecdsa-sha2-nistp384"
+        when Common::V1::PublicKeyDetails::PKIX_ECDSA_P521_SHA_512
+          key_type = "ecdsa"
+          key_schema = "ecdsa-sha2-nistp521"
+        when Common::V1::PublicKeyDetails::PKCS1_RSA_PKCS1V5,
+             Common::V1::PublicKeyDetails::PKIX_RSA_PKCS1V5,
+             Common::V1::PublicKeyDetails::PKIX_RSA_PKCS1V15_2048_SHA256,
+             Common::V1::PublicKeyDetails::PKIX_RSA_PKCS1V15_3072_SHA256,
+             Common::V1::PublicKeyDetails::PKIX_RSA_PKCS1V15_4096_SHA256
           key_type = "rsa"
           key_schema = "rsa-pkcs1v15-sha256"
         when Common::V1::PublicKeyDetails::PKIX_ED25519
@@ -61,7 +71,7 @@ module Sigstore
 
       def self.read(key_type, schema, key_bytes, key_id: nil)
         case key_type
-        when "ecdsa", "ecdsa-sha2-nistp256"
+        when "ecdsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521"
           pkey = OpenSSL::PKey::EC.new(key_bytes)
           EDCSA.new(key_type, schema, pkey, key_id:)
         when "ed25519"
@@ -106,9 +116,21 @@ module Sigstore
       end
 
       class EDCSA < Key
+        CURVES = {
+          "ecdsa-sha2-nistp256" => "prime256v1",
+          "ecdsa-sha2-nistp384" => "secp384r1",
+          "ecdsa-sha2-nistp521" => "secp521r1"
+        }.freeze
+
+        DIGESTS = {
+          "ecdsa-sha2-nistp256" => "SHA256",
+          "ecdsa-sha2-nistp384" => "SHA384",
+          "ecdsa-sha2-nistp521" => "SHA512"
+        }.freeze
+
         def initialize(...)
           super
-          unless @key_type == "ecdsa" || @key_type == "ecdsa-sha2-nistp256"
+          unless @key_type == "ecdsa" || DIGESTS.key?(@key_type)
             raise ArgumentError,
                   "key_type must be edcsa, given #{@key_type}"
           end
@@ -117,14 +139,15 @@ module Sigstore
                   "key must be an OpenSSL::PKey::EC, is #{@key.inspect}"
           end
 
-          case @schema
-          when "ecdsa-sha2-nistp256"
-            unless @key.group.curve_name == "prime256v1"
-              raise ArgumentError, "Expected prime256v1 curve, got #{@key.group.curve_name}"
-            end
-          else
-            raise ArgumentError, "Unsupported schema #{schema}"
-          end
+          expected_curve = CURVES[@schema]
+          raise ArgumentError, "Unsupported schema #{schema}" unless expected_curve
+          return if @key.group.curve_name == expected_curve
+
+          raise ArgumentError, "Expected #{expected_curve} curve, got #{@key.group.curve_name}"
+        end
+
+        def verify(_algo, signature, data)
+          super(DIGESTS.fetch(@schema), signature, data)
         end
       end
 
